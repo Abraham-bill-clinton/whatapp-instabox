@@ -1,0 +1,215 @@
+{
+  "name": "01 - WhatsApp AI Auto-Reply",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-incoming",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-incoming",
+      "name": "WhatsApp Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "whatsapp-incoming"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst event = body.event;\nif (event !== 'messages.upsert') {\n  return [];\n}\n\nconst data = body.data ?? {};\nconst key = data.key ?? {};\nif (key.fromMe === true) return [];\n\nconst remoteJid = key.remoteJid ?? '';\nif (!remoteJid || remoteJid === 'status@broadcast') return [];\n\nconst msg = data.message ?? {};\nconst text =\n  msg.conversation ??\n  msg.extendedTextMessage?.text ??\n  msg.imageMessage?.caption ??\n  msg.videoMessage?.caption ??\n  '';\n\nif (!text.trim()) return [];\n\nreturn [{\n  json: {\n    ownerJid: body.sender ?? '',\n    senderJid: remoteJid,\n    pushName: data.pushName ?? 'Customer',\n    isGroup: remoteJid.endsWith('@g.us'),\n    text: text.trim()\n  }\n}];"
+      },
+      "id": "extract-message",
+      "name": "Extract & Filter Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  s.enabled,\n  s.master_paused,\n  s.system_prompt,\n  s.knowledge_base,\n  s.ai_provider,\n  s.ai_api_key,\n  s.model_name,\n  s.reply_in_groups,\n  s.cooldown_seconds,\n  s.business_hours_only,\n  s.off_hours_message,\n  (c.last_replied_at IS NULL OR c.last_replied_at < NOW() - (s.cooldown_seconds || ' seconds')::interval) AS cooldown_ok,\n  COALESCE(\n    (\n      SELECT json_agg(json_build_object('role', m.role, 'message', m.message) ORDER BY m.created_at ASC)\n      FROM (\n        SELECT role, message, created_at\n        FROM conversation_memory\n        WHERE sender_jid = $1\n        ORDER BY created_at DESC\n        LIMIT 6\n      ) m\n    ),\n    '[]'::json\n  ) AS history\nFROM ai_settings s\nLEFT JOIN sender_cooldowns c ON c.sender_jid = $1\nWHERE s.id = 1;",
+        "options": {
+          "queryReplacement": "={{ [$json.senderJid] }}"
+        }
+      },
+      "id": "load-ai-settings",
+      "name": "Load AI Settings & Memory",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [660, 300],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "enabled-check",
+              "leftValue": "={{ $json.enabled && !$json.master_paused && $json.cooldown_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            },
+            {
+              "id": "group-check",
+              "leftValue": "={{ !$('Extract & Filter Message').item.json.isGroup || $json.reply_in_groups }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "should-reply",
+      "name": "Should Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const settings = $input.first().json;\nconst incoming = $('Extract & Filter Message').first().json;\nconst history = Array.isArray(settings.history) ? settings.history : [];\n\nconst apiKey = (settings.ai_api_key || $env.OPENAI_API_KEY || '').trim();\nif (!apiKey) {\n  throw new Error('No AI API key configured in Dashboard -> AI Auto-Reply');\n}\n\nlet provider = settings.ai_provider || 'openai';\nif (apiKey.startsWith('sk-ant-')) provider = 'anthropic';\nelse if (apiKey.startsWith('AIza')) provider = 'gemini';\nelse if (apiKey.startsWith('sk-')) provider = 'openai';\n\nconst systemText = `${settings.system_prompt}\\n\\nCompany Knowledge Base:\\n${settings.knowledge_base}`;\nconst model = settings.model_name || (provider === 'anthropic' ? 'claude-3-5-haiku-latest' : provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');\n\nlet requestUrl = 'https://api.openai.com/v1/chat/completions';\nlet authHeaderName = 'Authorization';\nlet authHeaderValue = `Bearer ${apiKey}`;\nlet extraHeaderName = 'x-unused';\nlet extraHeaderValue = '1';\nlet requestBody = {};\n\nif (provider === 'anthropic') {\n  requestUrl = 'https://api.anthropic.com/v1/messages';\n  authHeaderName = 'x-api-key';\n  authHeaderValue = apiKey;\n  extraHeaderName = 'anthropic-version';\n  extraHeaderValue = '2023-06-01';\n  requestBody = {\n    model,\n    max_tokens: 400,\n    system: systemText,\n    messages: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.message })),\n      { role: 'user', content: incoming.text }\n    ]\n  };\n} else if (provider === 'gemini') {\n  requestUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;\n  authHeaderName = 'x-goog-api-client';\n  authHeaderValue = 'n8n-wa-automation';\n  requestBody = {\n    systemInstruction: { parts: [{ text: systemText }] },\n    contents: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.message }] })),\n      { role: 'user', parts: [{ text: incoming.text }] }\n    ],\n    generationConfig: { temperature: 0.4, maxOutputTokens: 400 }\n  };\n} else {\n  requestBody = {\n    model,\n    temperature: 0.4,\n    max_tokens: 400,\n    messages: [\n      { role: 'system', content: systemText },\n      ...history.map(h => ({ role: h.role, content: h.message })),\n      { role: 'user', content: incoming.text }\n    ]\n  };\n}\n\nreturn [{\n  json: {\n    senderJid: incoming.senderJid,\n    userText: incoming.text,\n    provider,\n    model,\n    requestUrl,\n    authHeaderName,\n    authHeaderValue,\n    extraHeaderName,\n    extraHeaderValue,\n    requestBody\n  }\n}];"
+      },
+      "id": "build-prompt",
+      "name": "Build LLM Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 240]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.requestUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "={{ $json.authHeaderName }}",
+              "value": "={{ $json.authHeaderValue }}"
+            },
+            {
+              "name": "={{ $json.extraHeaderName }}",
+              "value": "={{ $json.extraHeaderValue }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {}
+      },
+      "id": "call-llm",
+      "name": "Call LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst meta = $('Build LLM Payload').first().json;\nlet replyText = '';\n\nif (meta.provider === 'anthropic') {\n  replyText = res.content?.[0]?.text ?? '';\n} else if (meta.provider === 'gemini') {\n  replyText = res.candidates?.[0]?.content?.parts?.[0]?.text ?? '';\n} else {\n  replyText = res.choices?.[0]?.message?.content ?? '';\n}\n\nif (!replyText.trim()) {\n  throw new Error('Empty reply from AI provider: ' + meta.provider);\n}\n\nreturn [{\n  json: {\n    senderJid: meta.senderJid,\n    userText: meta.userText,\n    replyText: replyText.trim()\n  }\n}];"
+      },
+      "id": "parse-llm-response",
+      "name": "Parse LLM Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 240]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.senderJid, text: $json.replyText }) }}",
+        "options": {}
+      },
+      "id": "send-wa-reply",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1740, 240]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins_user AS (\n  INSERT INTO conversation_memory (owner_jid, sender_jid, role, message) VALUES ($1, $2, 'user', $3)\n),\nins_asst AS (\n  INSERT INTO conversation_memory (owner_jid, sender_jid, role, message) VALUES ($1, $2, 'assistant', $4)\n),\nupsert_cd AS (\n  INSERT INTO sender_cooldowns (sender_jid, owner_jid, last_replied_at) VALUES ($2, $1, NOW())\n  ON CONFLICT (sender_jid) DO UPDATE SET owner_jid = $1, last_replied_at = NOW()\n)\nINSERT INTO activity_logs (owner_jid, event_type, recipient, payload_summary, status)\nVALUES ($1, 'ai_reply', $2, LEFT($4, 180), 'success');",
+        "options": {
+          "queryReplacement": "={{ [$('Extract & Filter Message').item.json.ownerJid, $('Parse LLM Response').item.json.senderJid, $('Parse LLM Response').item.json.userText, $('Parse LLM Response').item.json.replyText] }}"
+        }
+      },
+      "id": "save-memory-log",
+      "name": "Save Memory & Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1960, 240],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Webhook": {
+      "main": [[{ "node": "Extract & Filter Message", "type": "main", "index": 0 }]]
+    },
+    "Extract & Filter Message": {
+      "main": [[{ "node": "Load AI Settings & Memory", "type": "main", "index": 0 }]]
+    },
+    "Load AI Settings & Memory": {
+      "main": [[{ "node": "Should Reply?", "type": "main", "index": 0 }]]
+    },
+    "Should Reply?": {
+      "main": [[{ "node": "Build LLM Payload", "type": "main", "index": 0 }], []]
+    },
+    "Build LLM Payload": {
+      "main": [[{ "node": "Call LLM", "type": "main", "index": 0 }]]
+    },
+    "Call LLM": {
+      "main": [[{ "node": "Parse LLM Response", "type": "main", "index": 0 }]]
+    },
+    "Parse LLM Response": {
+      "main": [[{ "node": "Send WhatsApp Reply", "type": "main", "index": 0 }]]
+    },
+    "Send WhatsApp Reply": {
+      "main": [[{ "node": "Save Memory & Log", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

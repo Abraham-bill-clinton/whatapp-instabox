@@ -1,0 +1,171 @@
+export type NavTab = 'overview' | 'ai' | 'statuses' | 'groups';
+
+export type AuthUser = {
+  id: number;
+  email: string;
+  role: string;
+};
+
+export type WhatsappConnectionState = {
+  connected: boolean;
+  state: string;
+  ownerJid: string | null;
+  profileName: string | null;
+  error?: string;
+};
+
+export type QrConnectResponse = {
+  base64?: string;
+  code?: string;
+  pairingCode?: string;
+  connected?: boolean;
+  ownerJid?: string | null;
+  count?: number;
+};
+
+export type PairCodeResponse = {
+  pairingCode: string;
+};
+
+export type AiProvider = 'openai' | 'anthropic' | 'gemini';
+
+export type AiSettings = {
+  id: number;
+  enabled: boolean;
+  master_paused: boolean;
+  system_prompt: string;
+  knowledge_base: string;
+  ai_provider: AiProvider;
+  has_api_key: boolean;
+  ai_api_key_masked: string;
+  model_name: string;
+  reply_in_groups: boolean;
+  cooldown_seconds: number;
+  updated_at: string;
+};
+
+export type AiSettingsUpdate = Partial<
+  Omit<AiSettings, 'id' | 'updated_at' | 'has_api_key' | 'ai_api_key_masked'> & {
+    ai_api_key?: string;
+  }
+>;
+
+export type DetectModelsResponse = {
+  provider: AiProvider;
+  valid: boolean;
+  models: string[];
+  error?: string;
+};
+
+export type StatusContentType = 'text' | 'image' | 'video';
+export type BroadcastMediaType = 'text' | 'image' | 'video';
+
+export type StatusSchedule = {
+  id: number;
+  title: string;
+  content_type: StatusContentType;
+  message_text: string;
+  media_url: string | null;
+  bg_color: string;
+  scheduled_time: string;
+  scheduled_times: string[];
+  days_of_week: number[];
+  timezone: string;
+  is_active: boolean;
+  last_posted_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StatusScheduleInput = {
+  title: string;
+  content_type: StatusContentType;
+  message_text: string;
+  media_url: string | null;
+  bg_color: string;
+  scheduled_times: string[];
+  days_of_week: number[];
+  timezone: string;
+  is_active: boolean;
+};
+
+export type PostedStatus = {
+  record_id: string;
+  wa_message_id: string;
+  message_type: string;
+  content_text: string;
+  media_url: string | null;
+  posted_at: string;
+  delivery_status: string;
+  view_count: number;
+  viewers: string[];
+};
+
+export type WhatsappGroup = {
+  id: number;
+  owner_jid: string | null;
+  jid: string;
+  name: string;
+  subject_owner: string | null;
+  participant_count: number;
+  category: string;
+  is_selected: boolean;
+  synced_at: string;
+};
+
+export type BroadcastStatus = 'draft' | 'scheduled' | 'processing' | 'sent' | 'failed';
+
+export type GroupBroadcast = {
+  id: number;
+  owner_jid: string | null;
+  title: string;
+  message_text: string;
+  media_type: BroadcastMediaType;
+  media_url: string | null;
+  target_group_jids: string[];
+  schedule_cron: string | null;
+  scheduled_times: string[];
+  days_of_week: number[];
+  timezone: string;
+  is_active: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  status: BroadcastStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GroupBroadcastInput = {
+  title: string;
+  message_text: string;
+  media_type: BroadcastMediaType;
+  media_url: string | null;
+  target_group_jids: string[];
+  scheduled_times: string[];
+  days_of_week: number[];
+  timezone: string;
+  is_active: boolean;
+  next_run_at: string | null;
+  status: 'draft' | 'scheduled';
+};
+
+export type ActivityEventType = 'ai_reply' | 'status_post' | 'group_share' | 'system' | 'error';
+export type ActivityStatus = 'success' | 'failed' | 'skipped';
+
+export type ActivityLog = {
+  id: number;
+  owner_jid: string | null;
+  event_type: ActivityEventType;
+  recipient: string | null;
+  payload_summary: string;
+  status: ActivityStatus;
+  metadata: Record<string, unknown>;
+  created_at: string;
+};
+
+export type TodayStats = {
+  ai_replies_today: string;
+  statuses_today: string;
+  group_shares_today: string;
+  errors_today: string;
+};

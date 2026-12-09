@@ -1,0 +1,134 @@
+{
+  "name": "02 - Company Time-Based Status Scheduler",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "cron-every-minute",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH due_slot AS (\n  SELECT DISTINCT ON (s.id)\n    s.id,\n    TO_CHAR(NOW() AT TIME ZONE s.timezone, 'YYYY-MM-DD') || '|' || slot_time AS slot_key\n  FROM status_schedules s\n  CROSS JOIN ai_settings cfg\n  CROSS JOIN LATERAL unnest(s.scheduled_times) AS slot_time\n  WHERE cfg.id = 1\n    AND cfg.master_paused = FALSE\n    AND s.is_active = TRUE\n    AND EXTRACT(DOW FROM (NOW() AT TIME ZONE s.timezone))::int = ANY(s.days_of_week)\n    AND (NOW() AT TIME ZONE s.timezone)::time BETWEEN slot_time::time AND (slot_time::time + INTERVAL '2 minutes')\n    AND COALESCE(s.last_slot_key, '') <> (TO_CHAR(NOW() AT TIME ZONE s.timezone, 'YYYY-MM-DD') || '|' || slot_time)\n)\nUPDATE status_schedules s\nSET last_posted_at = NOW(),\n    last_slot_key = due_slot.slot_key,\n    updated_at = NOW()\nFROM due_slot\nWHERE s.id = due_slot.id\nRETURNING s.*;",
+        "options": {}
+      },
+      "id": "find-due-statuses",
+      "name": "Find Due Company Statuses",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 300],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-due-status",
+              "leftValue": "={{ Boolean($json.id && $json.message_text) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "has-due-status-if",
+      "name": "Has Due Status?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/api/statuses/{{ $json.id }}/post-now",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_ADMIN_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "post-wa-status",
+      "name": "Trigger Status Post via API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 260],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_logs (event_type, recipient, payload_summary, status)\nVALUES ('error', 'status@broadcast', $1, 'failed');",
+        "options": {
+          "queryReplacement": "={{ ['Scheduled status failed (' + $('Find Due Company Statuses').item.json.title + '): ' + ($json.error?.message || $json.message || 'API request failed')] }}"
+        }
+      },
+      "id": "log-status-error",
+      "name": "Log Scheduled Status Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1140, 380],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 1 Minute": {
+      "main": [[{ "node": "Find Due Company Statuses", "type": "main", "index": 0 }]]
+    },
+    "Find Due Company Statuses": {
+      "main": [[{ "node": "Has Due Status?", "type": "main", "index": 0 }]]
+    },
+    "Has Due Status?": {
+      "main": [[{ "node": "Trigger Status Post via API", "type": "main", "index": 0 }], []]
+    },
+    "Trigger Status Post via API": {
+      "main": [
+        [],
+        [{ "node": "Log Scheduled Status Error", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

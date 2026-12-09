@@ -1,0 +1,236 @@
+{
+  "name": "03 - WhatsApp Group Information Broadcaster",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "group-broadcast",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-group-broadcast",
+      "name": "Manual Broadcast Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 220],
+      "webhookId": "group-broadcast"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "cron-group-broadcast",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 420]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE group_broadcasts\nSET status = 'processing',\n    updated_at = NOW()\nWHERE id = $1\n  AND NOT EXISTS (SELECT 1 FROM ai_settings WHERE id = 1 AND master_paused = TRUE)\nRETURNING *;",
+        "options": {
+          "queryReplacement": "={{ [($json.body ?? $json).broadcast_id] }}"
+        }
+      },
+      "id": "load-manual-broadcast",
+      "name": "Load Manual Broadcast",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 220],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH due_oneoff AS (\n  SELECT id, NULL::text AS slot_key\n  FROM group_broadcasts\n  WHERE status = 'scheduled'\n    AND next_run_at IS NOT NULL\n    AND next_run_at <= NOW()\n    AND NOT EXISTS (SELECT 1 FROM ai_settings WHERE id = 1 AND master_paused = TRUE)\n  FOR UPDATE SKIP LOCKED\n),\ndue_recurring AS (\n  SELECT DISTINCT ON (b.id)\n    b.id,\n    TO_CHAR(NOW() AT TIME ZONE b.timezone, 'YYYY-MM-DD') || '|' || slot_time AS slot_key\n  FROM group_broadcasts b\n  CROSS JOIN LATERAL unnest(b.scheduled_times) AS slot_time\n  WHERE b.is_active = TRUE\n    AND b.status IN ('scheduled', 'sent')\n    AND array_length(b.scheduled_times, 1) > 0\n    AND EXTRACT(DOW FROM (NOW() AT TIME ZONE b.timezone))::int = ANY(b.days_of_week)\n    AND (NOW() AT TIME ZONE b.timezone)::time BETWEEN slot_time::time AND (slot_time::time + INTERVAL '2 minutes')\n    AND COALESCE(b.last_slot_key, '') <> (TO_CHAR(NOW() AT TIME ZONE b.timezone, 'YYYY-MM-DD') || '|' || slot_time)\n    AND NOT EXISTS (SELECT 1 FROM ai_settings WHERE id = 1 AND master_paused = TRUE)\n),\nclaimed AS (\n  SELECT id, slot_key FROM due_oneoff\n  UNION\n  SELECT id, slot_key FROM due_recurring\n)\nUPDATE group_broadcasts b\nSET status = 'processing',\n    last_slot_key = COALESCE(claimed.slot_key, b.last_slot_key),\n    updated_at = NOW()\nFROM claimed\nWHERE b.id = claimed.id\nRETURNING b.*;",
+        "options": {}
+      },
+      "id": "load-scheduled-broadcasts",
+      "name": "Claim Scheduled Broadcasts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 420],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst expanded = [];\nfor (const item of items) {\n  const b = item.json;\n  if (!b.id) continue;\n  const jids = Array.isArray(b.target_group_jids) ? b.target_group_jids : [];\n  for (const jid of jids) {\n    expanded.push({\n      json: {\n        broadcast_id: b.id,\n        owner_jid: b.owner_jid || null,\n        title: b.title,\n        message_text: b.message_text,\n        media_type: b.media_type || 'text',\n        media_url: b.media_url || null,\n        group_jid: jid\n      }\n    });\n  }\n}\nreturn expanded;"
+      },
+      "id": "expand-groups",
+      "name": "Expand Target Groups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 320]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-groups",
+      "name": "Loop One Group at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [900, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.media_url && ($json.media_type === 'image' || $json.media_type === 'video') ? $env.EVOLUTION_API_URL + '/message/sendMedia/' + $env.EVOLUTION_INSTANCE : $env.EVOLUTION_API_URL + '/message/sendText/' + $env.EVOLUTION_INSTANCE }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.media_url && ($json.media_type === 'image' || $json.media_type === 'video') ? JSON.stringify({ number: $json.group_jid, mediatype: $json.media_type, media: $json.media_url, caption: $json.message_text }) : JSON.stringify({ number: $json.group_jid, text: $json.message_text }) }}",
+        "options": {}
+      },
+      "id": "send-group-msg",
+      "name": "Send Group Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 320],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_logs (owner_jid, event_type, recipient, payload_summary, status)\nVALUES ($1, 'group_share', $2, $3, 'success');",
+        "options": {
+          "queryReplacement": "={{ [$('Loop One Group at a Time').item.json.owner_jid, $('Loop One Group at a Time').item.json.group_jid, 'Group share (' + $('Loop One Group at a Time').item.json.title + ')'] }}"
+        }
+      },
+      "id": "log-group-share",
+      "name": "Log Group Share",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 260],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_logs (owner_jid, event_type, recipient, payload_summary, status)\nVALUES ($1, 'error', $2, $3, 'failed');",
+        "options": {
+          "queryReplacement": "={{ [$('Loop One Group at a Time').item.json.owner_jid, $('Loop One Group at a Time').item.json.group_jid, 'Group share failed (' + $('Loop One Group at a Time').item.json.title + '): ' + ($json.error?.message || $json.message || 'Send error')] }}"
+        }
+      },
+      "id": "log-group-error",
+      "name": "Log Group Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 420],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 8,
+        "unit": "seconds"
+      },
+      "id": "rate-limit-wait",
+      "name": "Rate Limit Delay (8s)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1540, 320]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE group_broadcasts\nSET status = CASE WHEN array_length(scheduled_times, 1) > 0 THEN 'scheduled' ELSE 'sent' END,\n    last_run_at = NOW(),\n    updated_at = NOW()\nWHERE id = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('Expand Target Groups').first().json.broadcast_id] }}"
+        }
+      },
+      "id": "mark-broadcast-sent",
+      "name": "Mark Broadcast Sent",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1120, 560],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Broadcast Webhook": {
+      "main": [[{ "node": "Load Manual Broadcast", "type": "main", "index": 0 }]]
+    },
+    "Every 1 Minute": {
+      "main": [[{ "node": "Claim Scheduled Broadcasts", "type": "main", "index": 0 }]]
+    },
+    "Load Manual Broadcast": {
+      "main": [[{ "node": "Expand Target Groups", "type": "main", "index": 0 }]]
+    },
+    "Claim Scheduled Broadcasts": {
+      "main": [[{ "node": "Expand Target Groups", "type": "main", "index": 0 }]]
+    },
+    "Expand Target Groups": {
+      "main": [[{ "node": "Loop One Group at a Time", "type": "main", "index": 0 }]]
+    },
+    "Loop One Group at a Time": {
+      "main": [
+        [{ "node": "Mark Broadcast Sent", "type": "main", "index": 0 }],
+        [{ "node": "Send Group Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Group Message": {
+      "main": [
+        [{ "node": "Log Group Share", "type": "main", "index": 0 }],
+        [{ "node": "Log Group Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Group Share": {
+      "main": [[{ "node": "Rate Limit Delay (8s)", "type": "main", "index": 0 }]]
+    },
+    "Log Group Error": {
+      "main": [[{ "node": "Rate Limit Delay (8s)", "type": "main", "index": 0 }]]
+    },
+    "Rate Limit Delay (8s)": {
+      "main": [[{ "node": "Loop One Group at a Time", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

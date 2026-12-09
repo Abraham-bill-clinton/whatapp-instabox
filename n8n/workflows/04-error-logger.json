@@ -1,0 +1,41 @@
+{
+  "name": "04 - Global Workflow Error Logger",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO activity_logs (event_type, payload_summary, status, metadata)\nVALUES ('error', $1, 'failed', $2::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [($json.workflow?.name || 'n8n') + ': ' + ($json.execution?.error?.message || 'Execution failed'), JSON.stringify({ executionId: $json.execution?.id, node: $json.execution?.lastNodeExecuted })] }}"
+        }
+      },
+      "id": "log-n8n-error",
+      "name": "Log Error to Activity Logs",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 300],
+      "credentials": {
+        "postgres": {
+          "id": "app-postgres",
+          "name": "App PostgreSQL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{ "node": "Log Error to Activity Logs", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
