@@ -2,7 +2,8 @@
 set -euo pipefail
 
 APP_DIR="/home/ec2-user/whatsapp-automation"
-NGINX_ADMIN_CONF="/etc/nginx/conf.d/whatsapp-admin.xylozentech.com.conf"
+APP_DOMAIN="${APP_DOMAIN:-evo-whatsapp.xylozentech.com}"
+NGINX_CONF="/etc/nginx/conf.d/${APP_DOMAIN}.conf"
 
 echo "=== 1. Checking Disk & Memory ==="
 df -h /
@@ -20,7 +21,7 @@ echo "=== 3. Preparing App Directory ==="
 mkdir -p "$APP_DIR/backups"
 cd "$APP_DIR"
 
-echo "=== 4. Creating Production .env (if missing) ==="
+echo "=== 4. Creating / Updating Production .env ==="
 if [ ! -f .env ]; then
   PG_PASS=$(openssl rand -hex 16)
   EVO_KEY=$(openssl rand -hex 24)
@@ -35,7 +36,7 @@ POSTGRES_PASSWORD=${PG_PASS}
 EVOLUTION_API_KEY=${EVO_KEY}
 EVOLUTION_INSTANCE=company_wa
 N8N_ENCRYPTION_KEY=${N8N_KEY}
-N8N_DOMAIN=whatsapp.xylozentech.com
+APP_DOMAIN=${APP_DOMAIN}
 N8N_PORT=5678
 DASHBOARD_PORT=3000
 JWT_SECRET=${JWT_SEC}
@@ -48,19 +49,52 @@ EOF
   chmod 600 .env
   echo "Generated $APP_DIR/.env with ADMIN_EMAIL=admin@xylozentech.com and ADMIN_PASSWORD=${ADMIN_PASS}"
 else
-  echo ".env already exists; leaving untouched."
+  if ! grep -q "^APP_DOMAIN=" .env; then
+    echo "APP_DOMAIN=${APP_DOMAIN}" >> .env
+  else
+    sed -i "s/^APP_DOMAIN=.*/APP_DOMAIN=${APP_DOMAIN}/" .env
+  fi
+  echo "Updated APP_DOMAIN=${APP_DOMAIN} in existing .env."
 fi
 
-echo "=== 5. Ensuring Nginx Allows 50MB Media Uploads ==="
-if [ -f "$NGINX_ADMIN_CONF" ]; then
-  if ! grep -q "client_max_body_size" "$NGINX_ADMIN_CONF"; then
-    sudo sed -i '/server_name whatsapp-admin.xylozentech.com;/a \    client_max_body_size 50m;' "$NGINX_ADMIN_CONF"
-    sudo nginx -t && sudo systemctl reload nginx
-    echo "Updated $NGINX_ADMIN_CONF with client_max_body_size 50m;"
-  else
-    echo "client_max_body_size already set in $NGINX_ADMIN_CONF"
-  fi
+echo "=== 5. Writing Nginx Config for ${APP_DOMAIN} (Dashboard + API + /n8n/) ==="
+sudo tee "$NGINX_CONF" >/dev/null <<EOF
+server {
+    listen 80;
+    server_name ${APP_DOMAIN};
+    client_max_body_size 50m;
+
+    location /n8n/ {
+        proxy_pass http://127.0.0.1:5678/n8n/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+
+sudo nginx -t && sudo systemctl reload nginx
+
+if command -v certbot >/dev/null 2>&1; then
+  echo "=== 6. Requesting / Renewing SSL Certificate via Certbot ==="
+  sudo certbot --nginx -d "${APP_DOMAIN}" --non-interactive --agree-tos --register-unsafely-without-email --redirect || \
+    echo "WARNING: Certbot failed (ensure DNS A record for ${APP_DOMAIN} points to this EC2 IP, then re-run certbot --nginx -d ${APP_DOMAIN})."
 fi
 
 echo "=== Setup Complete ==="
-echo "Next: Add GitHub Secrets (EC2_HOST, EC2_USER=ec2-user, EC2_SSH_KEY) and push to main."
