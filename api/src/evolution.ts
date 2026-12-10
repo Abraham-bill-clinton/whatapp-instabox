@@ -35,13 +35,14 @@ export interface EvolutionGroup {
 }
 
 export const evolutionClient = {
-  createInstance: () =>
+  createInstance: (phoneNumber?: string) =>
     evolutionRequest('/instance/create', {
       method: 'POST',
       body: {
         instanceName: config.evolutionInstance,
         integration: 'WHATSAPP-BAILEYS',
-        qrcode: true,
+        qrcode: !phoneNumber,
+        ...(phoneNumber ? { number: phoneNumber } : {}),
       },
     }),
 

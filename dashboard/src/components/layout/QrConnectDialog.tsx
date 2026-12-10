@@ -244,9 +244,9 @@ export function QrConnectDialog({
               </div>
 
               {pairingCode && (
-                <div className="rounded-lg border bg-muted/40 p-4 text-center">
+                <div className="overflow-hidden rounded-lg border bg-muted/40 p-4 text-center">
                   <p className="text-xs text-muted-foreground">Enter this code on your phone</p>
-                  <p className="mt-1 font-mono text-2xl font-bold tracking-widest text-primary">
+                  <p className="mt-1 break-all font-mono text-2xl font-bold tracking-widest text-primary">
                     {pairingCode}
                   </p>
                 </div>

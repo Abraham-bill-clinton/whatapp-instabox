@@ -93,7 +93,13 @@ whatsappRouter.post('/connect', async (_req, res) => {
 whatsappRouter.post('/pair-code', async (req, res) => {
   const rawPhone = typeof req.body?.phone_number === 'string' ? req.body.phone_number : '';
   const digits = rawPhone.replace(/\D/g, '');
-  if (digits.length < 8 || digits.length > 15) {
+  if (digits.length === 10) {
+    res.status(400).json({
+      error: `Include country code without + (e.g. 91${digits})`,
+    });
+    return;
+  }
+  if (digits.length < 11 || digits.length > 15) {
     res.status(400).json({ error: 'Enter a valid phone number with country code (e.g. 919876543210)' });
     return;
   }
@@ -101,17 +107,32 @@ whatsappRouter.post('/pair-code', async (req, res) => {
   try {
     try {
       await evolutionClient.deleteInstance();
+      await new Promise((resolve) => setTimeout(resolve, 500));
     } catch {
       // Ignore if not present
     }
-    await evolutionClient.createInstance();
-    const result = await evolutionClient.connectWithNumber(digits);
-    const code = result.pairingCode ?? result.code ?? null;
-    if (!code) {
-      res.status(502).json({ error: 'Evolution API did not return a pairing code' });
+
+    await evolutionClient.createInstance(digits);
+
+    let pairingCode: string | null = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 1500 : 1000));
+      const result = await evolutionClient.connectWithNumber(digits);
+      const candidate = typeof result.pairingCode === 'string' ? result.pairingCode.trim() : '';
+      if (candidate && candidate.length <= 16 && !candidate.includes('@')) {
+        pairingCode =
+          candidate.length === 8 && !candidate.includes('-')
+            ? `${candidate.slice(0, 4)}-${candidate.slice(4)}`
+            : candidate;
+        break;
+      }
+    }
+
+    if (!pairingCode) {
+      res.status(502).json({ error: 'Evolution API did not return an 8-digit pairing code. Try again or use QR.' });
       return;
     }
-    res.json({ pairingCode: code });
+    res.json({ pairingCode });
   } catch (err) {
     res.status(502).json({
       error: err instanceof Error ? err.message : 'Failed to generate pairing code',
