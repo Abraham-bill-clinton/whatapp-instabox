@@ -145,12 +145,23 @@ whatsappRouter.post('/reset', async (_req, res) => {
 whatsappRouter.post('/logout', async (_req, res) => {
   try {
     const current = await getActiveWhatsappDevice();
-    await purgeDeviceData(current.ownerJid);
+    let ownerJid = current.ownerJid;
+    if (!ownerJid) {
+      const dbRes = await queryEvolution<{ ownerJid: string | null }>(
+        'SELECT "ownerJid" FROM "Instance" WHERE name = $1 LIMIT 1',
+        [config.evolutionInstance],
+      );
+      ownerJid = dbRes.rows[0]?.ownerJid ?? null;
+    }
+
     try {
       await evolutionClient.logoutInstance();
+      // Give Baileys time to send the companion-device unlink packet to WhatsApp servers before deleting the instance
+      await new Promise((resolve) => setTimeout(resolve, 1500));
     } catch {
       // Ignore if already logged out
     }
+    await purgeDeviceData(ownerJid);
     try {
       await evolutionClient.deleteInstance();
     } catch {

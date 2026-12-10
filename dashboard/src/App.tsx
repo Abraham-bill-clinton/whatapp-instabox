@@ -48,6 +48,22 @@ export function App() {
   useEffect(() => {
     if (!user) return;
     void refreshConnection();
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshConnection();
+      }
+    }, 10_000);
+
+    const handleFocus = () => {
+      void refreshConnection();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, [user, refreshConnection]);
 
   const handleLogout = async () => {
