@@ -65,7 +65,7 @@ server {
     client_max_body_size 50m;
 
     location /n8n/ {
-        proxy_pass http://127.0.0.1:5678/n8n/;
+        proxy_pass http://127.0.0.1:5678/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection "upgrade";
