@@ -1,4 +1,4 @@
-export type NavTab = 'overview' | 'ai' | 'statuses' | 'groups';
+export type NavTab = 'overview' | 'ai' | 'statuses' | 'groups' | 'chats' | 'backups';
 
 export type AuthUser = {
   id: number;
@@ -168,4 +168,43 @@ export type TodayStats = {
   statuses_today: string;
   group_shares_today: string;
   errors_today: string;
+};
+
+export type ChatSummary = {
+  remote_jid: string;
+  phone_number: string | null;
+  display_name: string;
+  is_group: boolean;
+  last_message: string;
+  last_message_at: string;
+  message_count: number;
+};
+
+export type ChatMessage = {
+  id: string;
+  wa_message_id: string;
+  from_me: boolean;
+  push_name: string;
+  message_type: string;
+  text_content: string;
+  media_url: string | null;
+  sent_at: string;
+  is_ai_reply: boolean;
+};
+
+export type BackupCounts = {
+  ai_settings: number;
+  status_schedules: number;
+  whatsapp_groups: number;
+  group_broadcasts: number;
+  conversation_memory: number;
+  activity_logs: number;
+  n8n_workflows: number;
+};
+
+export type BackupEntry = {
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+  counts: BackupCounts;
 };

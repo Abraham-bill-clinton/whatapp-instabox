@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import {
   Bot,
   CalendarClock,
+  DatabaseBackup,
   LayoutDashboard,
   LogOut,
   MessageSquareShare,
+  MessageSquareText,
 } from 'lucide-react';
 import type { AuthUser, NavTab, WhatsappConnectionState } from '@/types/automation';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +26,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'ai', label: 'AI Auto-Reply', icon: Bot },
   { id: 'statuses', label: 'Company Status', icon: CalendarClock },
   { id: 'groups', label: 'Group Sharing', icon: MessageSquareShare },
+  { id: 'chats', label: 'Chat History', icon: MessageSquareText },
+  { id: 'backups', label: 'Backups', icon: DatabaseBackup },
 ];
 
 type AppShellProps = {

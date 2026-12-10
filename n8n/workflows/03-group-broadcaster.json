@@ -162,11 +162,11 @@
     },
     {
       "parameters": {
-        "amount": 8,
+        "amount": 2,
         "unit": "seconds"
       },
       "id": "rate-limit-wait",
-      "name": "Rate Limit Delay (8s)",
+      "name": "Rate Limit Delay (2s)",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [1540, 320]
@@ -221,12 +221,12 @@
       ]
     },
     "Log Group Share": {
-      "main": [[{ "node": "Rate Limit Delay (8s)", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Rate Limit Delay (2s)", "type": "main", "index": 0 }]]
     },
     "Log Group Error": {
-      "main": [[{ "node": "Rate Limit Delay (8s)", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Rate Limit Delay (2s)", "type": "main", "index": 0 }]]
     },
-    "Rate Limit Delay (8s)": {
+    "Rate Limit Delay (2s)": {
       "main": [[{ "node": "Loop One Group at a Time", "type": "main", "index": 0 }]]
     }
   },

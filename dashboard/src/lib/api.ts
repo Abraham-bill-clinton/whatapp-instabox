@@ -4,6 +4,9 @@ import type {
   AiSettings,
   AiSettingsUpdate,
   AuthUser,
+  BackupEntry,
+  ChatMessage,
+  ChatSummary,
   DetectModelsResponse,
   GroupBroadcast,
   GroupBroadcastInput,
@@ -133,5 +136,23 @@ export const api = {
       return request<ActivityLog[]>(`/logs?${params.toString()}`);
     },
     todayStats: () => request<TodayStats>('/logs/stats/today'),
+  },
+  chats: {
+    list: () => request<ChatSummary[]>('/chats'),
+    messages: (remoteJid: string, limit = 100) =>
+      request<ChatMessage[]>(`/chats/${encodeURIComponent(remoteJid)}/messages?limit=${limit}`),
+    exportUrl: (remoteJid: string) => `/api/chats/${encodeURIComponent(remoteJid)}/export`,
+  },
+  backups: {
+    list: () => request<BackupEntry[]>('/backups'),
+    create: () => request<BackupEntry>('/backups', { method: 'POST' }),
+    downloadUrl: (filename: string) => `/api/backups/${encodeURIComponent(filename)}/download`,
+    restore: (filename: string) =>
+      request<{ ok: boolean; restored: Record<string, number> }>(
+        `/backups/${encodeURIComponent(filename)}/restore`,
+        { method: 'POST' },
+      ),
+    remove: (filename: string) =>
+      request<{ ok: boolean }>(`/backups/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
   },
 };

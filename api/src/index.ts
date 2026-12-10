@@ -9,6 +9,8 @@ import { aiConfigRouter } from './routes/aiConfig.js';
 import { statusesRouter } from './routes/statuses.js';
 import { groupsRouter } from './routes/groups.js';
 import { logsRouter } from './routes/logs.js';
+import { chatsRouter } from './routes/chats.js';
+import { backupsRouter, scheduleDailyBackups } from './routes/backups.js';
 
 const app = express();
 
@@ -34,6 +36,8 @@ app.use('/api/ai-config', aiConfigRouter);
 app.use('/api/statuses', statusesRouter);
 app.use('/api/groups', groupsRouter);
 app.use('/api/logs', logsRouter);
+app.use('/api/chats', chatsRouter);
+app.use('/api/backups', backupsRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled API error:', err);
@@ -44,6 +48,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 
 seedAdminUser()
   .then(() => {
+    scheduleDailyBackups();
     app.listen(config.port, () => {
       console.log(`wa-automation-api listening on port ${config.port}`);
     });

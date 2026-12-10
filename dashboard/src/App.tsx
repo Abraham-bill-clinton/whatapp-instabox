@@ -7,6 +7,8 @@ import { OverviewPage } from '@/pages/OverviewPage';
 import { AiAutoReplyPage } from '@/pages/AiAutoReplyPage';
 import { CompanyStatusPage } from '@/pages/CompanyStatusPage';
 import { GroupSharingPage } from '@/pages/GroupSharingPage';
+import { ChatHistoryPage } from '@/pages/ChatHistoryPage';
+import { BackupsPage } from '@/pages/BackupsPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -91,6 +93,8 @@ export function App() {
         {activeTab === 'ai' && <AiAutoReplyPage />}
         {activeTab === 'statuses' && <CompanyStatusPage connected={connection.connected} />}
         {activeTab === 'groups' && <GroupSharingPage connected={connection.connected} />}
+        {activeTab === 'chats' && <ChatHistoryPage connected={connection.connected} />}
+        {activeTab === 'backups' && <BackupsPage />}
       </AppShell>
       <Toaster position="top-right" richColors />
     </>

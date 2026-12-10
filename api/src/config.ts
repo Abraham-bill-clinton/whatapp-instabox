@@ -9,6 +9,13 @@ export const config = {
       /\/app(\?.*)?$/,
       '/evolution$1',
     ),
+  n8nDatabaseUrl:
+    process.env.N8N_DATABASE_URL ??
+    (process.env.DATABASE_URL ?? 'postgresql://automation:change_me_strong_password@localhost:5432/app').replace(
+      /\/app(\?.*)?$/,
+      '/n8n$1',
+    ),
+  backupDir: process.env.BACKUP_DIR ?? './backups',
   evolutionApiUrl:
     (process.env.EVOLUTION_API_URL ?? 'http://localhost:8080').replace(/\/$/, ''),
   evolutionApiKey: process.env.EVOLUTION_API_KEY ?? 'change_me_evolution_api_key',

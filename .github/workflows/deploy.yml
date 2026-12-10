@@ -1,0 +1,104 @@
+name: Deploy WhatsApp Automation to AWS EC2
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-check:
+    name: Build & Verify API and Dashboard
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build API
+        working-directory: api
+        run: |
+          npm ci
+          npm run build
+
+      - name: Typecheck, Lint & Build Dashboard
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run build
+
+  deploy-ec2:
+    name: Deploy to AWS EC2
+    needs: build-and-check
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync files & deploy on EC2 via SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          SSH_OPTS="-o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key"
+          APP_DIR="/home/ec2-user/whatsapp-automation"
+
+          ssh $SSH_OPTS "$EC2_USER@$EC2_HOST" "mkdir -p $APP_DIR/backups"
+
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude '.env' \
+            --exclude 'backups' \
+            --exclude 'api/node_modules' \
+            --exclude 'api/dist' \
+            --exclude 'dashboard/node_modules' \
+            --exclude 'dashboard/dist' \
+            -e "ssh $SSH_OPTS" \
+            ./ "$EC2_USER@$EC2_HOST:$APP_DIR/"
+
+          ssh $SSH_OPTS "$EC2_USER@$EC2_HOST" bash -s <<'REMOTE_EOF'
+            set -euo pipefail
+            cd /home/ec2-user/whatsapp-automation
+
+            if [ ! -f .env ]; then
+              echo "ERROR: /home/ec2-user/whatsapp-automation/.env is missing. Run scripts/ec2-setup.sh on EC2 first."
+              exit 1
+            fi
+
+            # Build sequentially and prune builder cache between images to fit 10 GB root disk
+            docker compose -f docker-compose.prod.yml build api
+            docker builder prune -af || true
+            docker compose -f docker-compose.prod.yml build dashboard
+            docker builder prune -af || true
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            docker image prune -f
+
+            echo "Waiting for API health check..."
+            for i in $(seq 1 25); do
+              if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+                echo "Deployment healthy!"
+                docker compose -f docker-compose.prod.yml ps
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "ERROR: Health check failed at http://127.0.0.1:3000/api/health"
+            docker compose -f docker-compose.prod.yml logs --tail 50 api dashboard
+            exit 1
+          REMOTE_EOF

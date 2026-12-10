@@ -11,6 +11,10 @@ export const evolutionPool = new Pool({
   connectionString: config.evolutionDatabaseUrl,
 });
 
+export const n8nPool = new Pool({
+  connectionString: config.n8nDatabaseUrl,
+});
+
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   text: string,
   params?: unknown[],
@@ -23,6 +27,13 @@ export async function queryEvolution<T extends pg.QueryResultRow = pg.QueryResul
   params?: unknown[],
 ): Promise<pg.QueryResult<T>> {
   return evolutionPool.query<T>(text, params);
+}
+
+export async function queryN8n<T extends pg.QueryResultRow = pg.QueryResultRow>(
+  text: string,
+  params?: unknown[],
+): Promise<pg.QueryResult<T>> {
+  return n8nPool.query<T>(text, params);
 }
 
 export async function logActivity(params: {

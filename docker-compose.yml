@@ -58,6 +58,10 @@ services:
       WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: "false"
       WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
       WEBHOOK_EVENTS_CONNECTION_UPDATE: "true"
+      WEBHOOK_EVENTS_MESSAGES_UPDATE: "false"
+      WEBHOOK_EVENTS_CONTACTS_UPDATE: "false"
+      WEBHOOK_EVENTS_CHATS_UPDATE: "false"
+      WEBHOOK_EVENTS_PRESENCE_UPDATE: "false"
       QRCODE_LIMIT: 30
     volumes:
       - evolution_instances:/evolution/instances
@@ -123,6 +127,8 @@ services:
     environment:
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER:-automation}:${POSTGRES_PASSWORD:-change_me_strong_password}@postgres:5432/app
+      N8N_DATABASE_URL: postgresql://${POSTGRES_USER:-automation}:${POSTGRES_PASSWORD:-change_me_strong_password}@postgres:5432/n8n
+      BACKUP_DIR: /app/backups
       EVOLUTION_API_URL: http://evolution-api:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-change_me_evolution_api_key}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-company_wa}
@@ -133,6 +139,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin1234}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - ./backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy
