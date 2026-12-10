@@ -59,7 +59,7 @@ jobs:
           printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          SSH_OPTS="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o BatchMode=yes -i ~/.ssh/deploy_key"
+          SSH_OPTS="-4 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o BatchMode=yes -i ~/.ssh/deploy_key"
           APP_DIR="/home/ec2-user/whatsapp-automation"
 
           ssh $SSH_OPTS "$EC2_USER@$EC2_HOST" "mkdir -p $APP_DIR/backups"
