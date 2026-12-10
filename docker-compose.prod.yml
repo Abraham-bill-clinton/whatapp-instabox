@@ -78,7 +78,7 @@ services:
       WEBHOOK_EVENTS_CHATS_UPDATE: "false"
       WEBHOOK_EVENTS_PRESENCE_UPDATE: "false"
       QRCODE_LIMIT: 30
-      NODE_OPTIONS: "--max-old-space-size=256"
+      NODE_OPTIONS: "--max-old-space-size=384"
     volumes:
       - evolution_instances:/evolution/instances
     depends_on:
@@ -113,7 +113,7 @@ services:
       EXECUTIONS_DATA_MAX_AGE: "168"
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
       N8N_CONCURRENCY_PRODUCTION_LIMIT: "10"
-      NODE_OPTIONS: "--max-old-space-size=256"
+      NODE_OPTIONS: "--max-old-space-size=512"
       N8N_HOST: ${APP_DOMAIN:-evo-whatsapp.xylozentech.com}
       N8N_PROTOCOL: https
       N8N_PATH: /n8n/
