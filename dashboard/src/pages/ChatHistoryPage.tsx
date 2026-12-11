@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bot,
+  ChevronLeft,
+  ChevronRight,
   Download,
   MessageSquareText,
   RefreshCw,
@@ -11,7 +13,6 @@ import {
 import { api } from '@/lib/api';
 import type { ChatMessage, ChatSummary } from '@/types/automation';
 import { DeviceRequiredBanner } from '@/components/layout/DeviceRequiredBanner';
-import { TablePagination } from '@/components/layout/TablePagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -139,11 +140,11 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="lg:col-span-5 xl:col-span-4">
+      <div className="grid items-stretch gap-4 lg:grid-cols-12">
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-5 xl:col-span-4">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <CardTitle className="text-base">Conversations</CardTitle>
                 <CardDescription>
                   {chats.length} synced {chats.length === 1 ? 'thread' : 'threads'}
@@ -152,6 +153,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
               <Button
                 variant="outline"
                 size="icon"
+                className="shrink-0"
                 onClick={() => void loadChats()}
                 disabled={loadingChats}
                 title="Refresh conversations"
@@ -160,8 +162,8 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
               </Button>
             </div>
 
-            <div className="relative pt-2">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pt-0.5" />
+            <div className="relative mt-2">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => {
@@ -174,7 +176,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
             </div>
           </CardHeader>
 
-          <CardContent className="space-y-3">
+          <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-0">
             {loadingChats ? (
               <div className="space-y-2">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -237,17 +239,40 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
               </div>
             )}
 
-            <TablePagination
-              page={safePage}
-              pageSize={CHATS_PAGE_SIZE}
-              totalItems={filteredChats.length}
-              onPageChange={setPage}
-            />
+            {filteredChats.length > 0 && (
+              <div className="flex items-center justify-between gap-2 border-t pt-3">
+                <p className="text-xs text-muted-foreground">
+                  Page <span className="font-medium text-foreground">{safePage}</span> of{' '}
+                  <span className="font-medium text-foreground">{totalPages}</span>{' '}
+                  <span className="hidden sm:inline">({filteredChats.length})</span>
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage(safePage - 1)}
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Prev
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage(safePage + 1)}
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-7 xl:col-span-8">
-          <CardHeader className="flex flex-row items-center justify-between gap-3 border-b pb-4">
+        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-7 xl:col-span-8">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2 truncate text-base">
                 <MessageSquareText className="h-4 w-4 shrink-0 text-primary" />
@@ -283,7 +308,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
             )}
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent className="flex-1 p-0">
             {!selectedChat ? (
               <div className="flex h-[460px] items-center justify-center text-sm text-muted-foreground">
                 Select a conversation to view message history.
@@ -299,7 +324,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                 No messages stored for this conversation yet.
               </div>
             ) : (
-              <ScrollArea className="h-[520px] p-4">
+              <ScrollArea className="h-[640px] p-4">
                 <div className="space-y-3">
                   {messages.map((msg) => (
                     <div
@@ -307,7 +332,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                       className={`flex flex-col ${msg.from_me ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-sm shadow-xs ${
+                        className={`max-w-[85%] overflow-hidden rounded-xl px-3.5 py-2.5 text-sm shadow-xs sm:max-w-[75%] ${
                           msg.from_me
                             ? 'bg-primary text-primary-foreground'
                             : 'border bg-muted/50 text-foreground'
