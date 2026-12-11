@@ -2,7 +2,7 @@
 set -euo pipefail
 
 APP_DIR="/home/ec2-user/whatsapp-automation"
-APP_DOMAIN="${APP_DOMAIN:-evo-whatsapp.xylozentech.com}"
+APP_DOMAIN="${APP_DOMAIN:-messaging.xylozentech.com}"
 NGINX_CONF="/etc/nginx/conf.d/${APP_DOMAIN}.conf"
 
 echo "=== 1. Checking Disk & Memory ==="

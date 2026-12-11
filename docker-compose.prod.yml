@@ -114,10 +114,10 @@ services:
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
       N8N_CONCURRENCY_PRODUCTION_LIMIT: "10"
       NODE_OPTIONS: "--max-old-space-size=512"
-      N8N_HOST: ${APP_DOMAIN:-evo-whatsapp.xylozentech.com}
+      N8N_HOST: ${APP_DOMAIN:-messaging.xylozentech.com}
       N8N_PROTOCOL: https
       N8N_PATH: /n8n/
-      WEBHOOK_URL: https://${APP_DOMAIN:-evo-whatsapp.xylozentech.com}/n8n/
+      WEBHOOK_URL: https://${APP_DOMAIN:-messaging.xylozentech.com}/n8n/
       N8N_PROXY_HOPS: "1"
       EVOLUTION_API_URL: http://evolution-api:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
