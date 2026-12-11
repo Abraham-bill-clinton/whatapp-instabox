@@ -44,8 +44,8 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           <MessageSquare className="h-5 w-5" />
         </div>
         <div>
-          <p className="text-base font-bold leading-none">WhatsApp Automation</p>
-          <p className="mt-1 text-xs text-muted-foreground">n8n + Evolution Control Panel</p>
+          <p className="text-base font-bold leading-none">Xylozen Messaging Hub</p>
+          <p className="mt-1 text-xs text-muted-foreground">Automation &amp; Broadcast Control Panel</p>
         </div>
       </div>
 
