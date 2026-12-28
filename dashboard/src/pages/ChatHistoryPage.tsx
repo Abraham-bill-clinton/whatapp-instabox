@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   ChevronLeft,
@@ -17,7 +17,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 
 type ChatHistoryPageProps = {
@@ -43,6 +42,13 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!loadingMessages && messages.length > 0) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, [messages, loadingMessages, selectedJid]);
 
   const loadChats = useCallback(async () => {
     if (!connected) {
@@ -140,8 +146,8 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
         </div>
       )}
 
-      <div className="grid items-stretch gap-4 lg:grid-cols-12">
-        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-5 xl:col-span-4">
+      <div className="grid gap-4 lg:h-[calc(100vh-8.5rem)] lg:grid-cols-12">
+        <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden lg:col-span-5 xl:col-span-4">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -176,7 +182,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
             </div>
           </CardHeader>
 
-          <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-0">
+          <CardContent className="flex min-h-0 flex-1 flex-col justify-between gap-3 pt-0">
             {loadingChats ? (
               <div className="space-y-2">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -184,24 +190,25 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                 ))}
               </div>
             ) : pagedChats.length === 0 ? (
-              <div className="py-10 text-center text-sm text-muted-foreground">
+              <div className="flex flex-1 items-center justify-center py-10 text-center text-sm text-muted-foreground">
                 No conversations match your filter.
               </div>
             ) : (
-              <div className="space-y-2">
-                {pagedChats.map((chat) => {
-                  const isActive = chat.remote_jid === selectedJid;
-                  return (
-                    <button
-                      key={chat.remote_jid}
-                      type="button"
-                      onClick={() => setSelectedJid(chat.remote_jid)}
-                      className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                        isActive
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border bg-card hover:bg-muted/60'
-                      }`}
-                    >
+              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pr-1">
+                <div className="space-y-2 pb-1">
+                  {pagedChats.map((chat) => {
+                    const isActive = chat.remote_jid === selectedJid;
+                    return (
+                      <button
+                        key={chat.remote_jid}
+                        type="button"
+                        onClick={() => setSelectedJid(chat.remote_jid)}
+                        className={`w-full rounded-lg border p-3 text-left transition-all duration-150 hover:-translate-y-[1px] active:scale-[0.99] ${
+                          isActive
+                            ? 'border-primary/60 bg-primary/5 shadow-xs'
+                            : 'border-border bg-card hover:bg-muted/60'
+                        }`}
+                      >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -233,9 +240,10 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                         <span>{chat.is_group ? 'Group' : 'Direct'}</span>
                         <span>{formatTimestamp(chat.last_message_at)}</span>
                       </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -271,7 +279,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
           </CardContent>
         </Card>
 
-        <Card className="flex min-w-0 flex-col overflow-hidden lg:col-span-7 xl:col-span-8">
+        <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden lg:col-span-7 xl:col-span-8">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b pb-4">
             <div className="min-w-0">
               <CardTitle className="flex items-center gap-2 truncate text-base">
@@ -308,9 +316,9 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
             )}
           </CardHeader>
 
-          <CardContent className="flex-1 p-0">
+          <CardContent className="flex min-h-0 flex-1 flex-col bg-muted/20 p-0">
             {!selectedChat ? (
-              <div className="flex h-[460px] items-center justify-center text-sm text-muted-foreground">
+              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
                 Select a conversation to view message history.
               </div>
             ) : loadingMessages ? (
@@ -320,11 +328,11 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                 ))}
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex h-[460px] items-center justify-center text-sm text-muted-foreground">
+              <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
                 No messages stored for this conversation yet.
               </div>
             ) : (
-              <ScrollArea className="h-[640px] p-4">
+              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5">
                 <div className="space-y-3">
                   {messages.map((msg) => (
                     <div
@@ -335,7 +343,7 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                         className={`max-w-[85%] overflow-hidden rounded-xl px-3.5 py-2.5 text-sm shadow-xs sm:max-w-[75%] ${
                           msg.from_me
                             ? 'bg-primary text-primary-foreground'
-                            : 'border bg-muted/50 text-foreground'
+                            : 'border bg-card text-foreground'
                         }`}
                       >
                         <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px] opacity-80">
@@ -368,8 +376,9 @@ export function ChatHistoryPage({ connected }: ChatHistoryPageProps) {
                       </div>
                     </div>
                   ))}
+                  <div ref={messagesEndRef} />
                 </div>
-              </ScrollArea>
+              </div>
             )}
           </CardContent>
         </Card>

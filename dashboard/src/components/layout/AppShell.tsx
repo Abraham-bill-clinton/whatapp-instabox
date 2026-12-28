@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Bot,
   CalendarClock,
+  ClipboardList,
   DatabaseBackup,
   LayoutDashboard,
   LogOut,
@@ -23,6 +24,7 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'enquiries', label: 'Enquiries & Leads', icon: ClipboardList },
   { id: 'ai', label: 'AI Auto-Reply', icon: Bot },
   { id: 'statuses', label: 'Company Status', icon: CalendarClock },
   { id: 'groups', label: 'Group Sharing', icon: MessageSquareShare },
@@ -59,11 +61,11 @@ export function AppShell({
       <aside className="hidden h-screen w-64 shrink-0 flex-col border-r bg-card md:flex">
         <div className="flex h-16 shrink-0 items-center gap-2.5 px-5">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground shadow-sm">
-            WA
+            XH
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-none">WhatsApp Auto</p>
-            <p className="mt-1 truncate text-xs text-muted-foreground">Automation Console</p>
+            <p className="truncate text-sm font-semibold leading-none">Xylozen Hub</p>
+            <p className="mt-1 truncate text-xs text-muted-foreground">Messaging Console</p>
           </div>
         </div>
         <Separator />
@@ -108,7 +110,8 @@ export function AppShell({
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-4 sm:px-6">
+        <header className="shrink-0 border-b bg-card">
+          <div className="flex h-16 w-full items-center justify-between px-4 sm:px-8">
           <div className="flex items-center gap-1.5 md:hidden">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -162,10 +165,11 @@ export function AppShell({
               onStatusRefresh={onRefreshConnection}
             />
           </div>
+          </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto bg-muted/20 p-4 sm:p-6">
-          <div className="mx-auto max-w-6xl space-y-6">{children}</div>
+        <main className="flex-1 overflow-y-auto bg-muted/30 px-4 py-6 sm:px-8">
+          <div className="w-full space-y-6">{children}</div>
         </main>
       </div>
     </div>

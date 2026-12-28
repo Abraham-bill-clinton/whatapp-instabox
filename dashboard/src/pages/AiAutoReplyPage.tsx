@@ -33,13 +33,13 @@ const DEFAULT_MODELS_BY_PROVIDER: Record<AiProvider, string[]> = {
     'claude-3-7-sonnet-latest',
     'claude-sonnet-4-20250514',
   ],
-  gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+  gemini: ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest'],
 };
 
 function detectProviderFromKey(apiKey: string): AiProvider | null {
   const trimmed = apiKey.trim();
   if (trimmed.startsWith('sk-ant-')) return 'anthropic';
-  if (trimmed.startsWith('AIza')) return 'gemini';
+  if (trimmed.startsWith('AIza') || trimmed.startsWith('AQ.')) return 'gemini';
   if (trimmed.startsWith('sk-')) return 'openai';
   return null;
 }

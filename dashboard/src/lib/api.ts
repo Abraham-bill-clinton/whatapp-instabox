@@ -8,9 +8,13 @@ import type {
   ChatMessage,
   ChatSummary,
   DetectModelsResponse,
+  EnquiryLead,
+  EnquirySettings,
+  EnquiryTemplate,
   GroupBroadcast,
   GroupBroadcastInput,
   PairCodeResponse,
+  PersonalCallbackItem,
   PostedStatus,
   QrConnectResponse,
   StatusSchedule,
@@ -154,5 +158,86 @@ export const api = {
       ),
     remove: (filename: string) =>
       request<{ ok: boolean }>(`/backups/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
+  },
+  enquiries: {
+    getSettings: () => request<EnquirySettings>('/enquiries/settings'),
+    updateSettings: (payload: Partial<EnquirySettings>) =>
+      request<EnquirySettings>('/enquiries/settings', { method: 'PUT', body: payload }),
+    testSheetsWebhook: () =>
+      request<{ ok: boolean }>('/enquiries/settings/test-sheets', { method: 'POST' }),
+    listTemplates: () => request<EnquiryTemplate[]>('/enquiries/templates'),
+    createTemplate: (payload: {
+      template_key: string;
+      title: string;
+      trigger_description: string;
+      message_text: string;
+      is_active: boolean;
+    }) => request<EnquiryTemplate>('/enquiries/templates', { method: 'POST', body: payload }),
+    updateTemplate: (
+      key: string,
+      payload: {
+        title: string;
+        trigger_description: string;
+        message_text: string;
+        is_active: boolean;
+      },
+    ) =>
+      request<EnquiryTemplate>(`/enquiries/templates/${encodeURIComponent(key)}`, {
+        method: 'PUT',
+        body: payload,
+      }),
+    resetTemplate: (key: string) =>
+      request<EnquiryTemplate>(`/enquiries/templates/${encodeURIComponent(key)}/reset`, {
+        method: 'POST',
+      }),
+    deleteTemplate: (key: string) =>
+      request<{ ok: boolean }>(`/enquiries/templates/${encodeURIComponent(key)}`, {
+        method: 'DELETE',
+      }),
+    bulkDeleteTemplates: (keys: string[]) =>
+      request<{ ok: boolean; deletedCount: number }>('/enquiries/templates/bulk-delete', {
+        method: 'POST',
+        body: { keys },
+      }),
+    listLeads: (filters?: { status?: string; priority?: string }) => {
+      const params = new URLSearchParams();
+      if (filters?.status) params.set('status', filters.status);
+      if (filters?.priority) params.set('priority', filters.priority);
+      const qs = params.toString();
+      return request<EnquiryLead[]>(`/enquiries/leads${qs ? `?${qs}` : ''}`);
+    },
+    updateLead: (
+      leadId: string,
+      payload: { lead_status?: string; priority?: string; meeting_status?: string },
+    ) =>
+      request<EnquiryLead>(`/enquiries/leads/${encodeURIComponent(leadId)}`, {
+        method: 'PATCH',
+        body: payload,
+      }),
+    deleteLead: (leadId: string) =>
+      request<{ ok: boolean }>(`/enquiries/leads/${encodeURIComponent(leadId)}`, {
+        method: 'DELETE',
+      }),
+    bulkDeleteLeads: (leadIds: string[]) =>
+      request<{ ok: boolean; deletedCount: number }>('/enquiries/leads/bulk-delete', {
+        method: 'POST',
+        body: { leadIds },
+      }),
+    exportCsvUrl: () => '/api/enquiries/leads/export.csv',
+    listQueue: () => request<PersonalCallbackItem[]>('/enquiries/queue'),
+    updateQueueItem: (id: number, status: 'pending' | 'completed') =>
+      request<PersonalCallbackItem>(`/enquiries/queue/${id}`, {
+        method: 'PATCH',
+        body: { status },
+      }),
+    deleteQueueItem: (id: number) =>
+      request<{ ok: boolean }>(`/enquiries/queue/${id}`, {
+        method: 'DELETE',
+      }),
+    bulkDeleteQueue: (ids: number[]) =>
+      request<{ ok: boolean; deletedCount: number }>('/enquiries/queue/bulk-delete', {
+        method: 'POST',
+        body: { ids },
+      }),
   },
 };

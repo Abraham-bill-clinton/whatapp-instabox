@@ -5,6 +5,7 @@ import type { AuthUser, NavTab, WhatsappConnectionState } from '@/types/automati
 import { AppShell } from '@/components/layout/AppShell';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { AiAutoReplyPage } from '@/pages/AiAutoReplyPage';
+import { LeadsPage } from '@/pages/LeadsPage';
 import { CompanyStatusPage } from '@/pages/CompanyStatusPage';
 import { GroupSharingPage } from '@/pages/GroupSharingPage';
 import { ChatHistoryPage } from '@/pages/ChatHistoryPage';
@@ -106,6 +107,7 @@ export function App() {
         {activeTab === 'overview' && (
           <OverviewPage connected={connection.connected} ownerJid={connection.ownerJid} />
         )}
+        {activeTab === 'enquiries' && <LeadsPage />}
         {activeTab === 'ai' && <AiAutoReplyPage />}
         {activeTab === 'statuses' && <CompanyStatusPage connected={connection.connected} />}
         {activeTab === 'groups' && <GroupSharingPage connected={connection.connected} />}

@@ -6,7 +6,7 @@ type AiProvider = 'openai' | 'anthropic' | 'gemini';
 function detectProviderFromKey(apiKey: string): AiProvider | null {
   const trimmed = apiKey.trim();
   if (trimmed.startsWith('sk-ant-')) return 'anthropic';
-  if (trimmed.startsWith('AIza')) return 'gemini';
+  if (trimmed.startsWith('AIza') || trimmed.startsWith('AQ.')) return 'gemini';
   if (trimmed.startsWith('sk-')) return 'openai';
   return null;
 }
@@ -54,10 +54,26 @@ async function fetchModelsForProvider(provider: AiProvider, apiKey: string): Pro
   const json = (await res.json()) as {
     models?: Array<{ name: string; supportedGenerationMethods?: string[] }>;
   };
-  return (json.models ?? [])
+  const preferred = [
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-flash-latest',
+    'gemini-pro-latest',
+    'gemini-2.5-flash',
+    'gemini-2.5-pro',
+  ];
+  const allIds = (json.models ?? [])
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
     .map((m) => m.name.replace(/^models\//, ''))
-    .filter((name) => name.startsWith('gemini-'));
+    .filter(
+      (name) =>
+        name.startsWith('gemini-') &&
+        !/(tts|image|embedding|robotics|computer-use|deep-research|aqa)/i.test(name),
+    );
+  return [
+    ...preferred.filter((id) => allIds.includes(id)),
+    ...allIds.filter((id) => !preferred.includes(id)),
+  ];
 }
 
 export const aiConfigRouter = Router();
@@ -95,7 +111,7 @@ aiConfigRouter.post('/detect-models', async (req, res) => {
   const provider = detectProviderFromKey(apiKey);
   if (!provider) {
     res.status(400).json({
-      error: 'Unrecognized key prefix. Supported: OpenAI (sk-...), Claude (sk-ant-...), Gemini (AIza...)',
+      error: 'Unrecognized key prefix. Supported: OpenAI (sk-...), Claude (sk-ant-...), Gemini (AIza... / AQ....)',
     });
     return;
   }

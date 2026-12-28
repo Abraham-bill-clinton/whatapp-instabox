@@ -1,4 +1,4 @@
-export type NavTab = 'overview' | 'ai' | 'statuses' | 'groups' | 'chats' | 'backups';
+export type NavTab = 'overview' | 'ai' | 'enquiries' | 'statuses' | 'groups' | 'chats' | 'backups';
 
 export type AuthUser = {
   id: number;
@@ -207,4 +207,69 @@ export type BackupEntry = {
   size_bytes: number;
   created_at: string;
   counts: BackupCounts;
+};
+
+export type EnquiryMode = 'hybrid' | 'strict_enquiry' | 'ai_only';
+
+export type EnquirySettings = {
+  id: number;
+  mode: EnquiryMode;
+  owner_name: string;
+  owner_whatsapp: string;
+  consultation_fee: string;
+  tidycal_url: string;
+  tidycal_webhook_secret: string;
+  google_sheets_webhook_url: string;
+  reminder_enabled: boolean;
+  doc_debounce_minutes: number;
+  sla_hours: number;
+};
+
+export type EnquiryTemplate = {
+  id: number;
+  template_key: string;
+  title: string;
+  trigger_description: string;
+  message_text: string;
+  is_active: boolean;
+  is_system: boolean;
+  updated_at: string;
+};
+
+export type EnquiryLead = {
+  id: number;
+  lead_id: string;
+  owner_jid: string | null;
+  whatsapp_number: string;
+  contact_name: string;
+  state: string;
+  selected_service: string | null;
+  sub_service: string | null;
+  current_question_id: string | null;
+  answers_json: Record<string, string>;
+  lead_status: string;
+  priority: 'Normal' | 'Urgent';
+  pricing_requested: boolean;
+  meeting_status: string;
+  document_received: boolean;
+  document_review_due_at: string | null;
+  direct_response_requested: boolean;
+  direct_response_due_at: string | null;
+  last_message_at: string;
+  reminder_sent: boolean;
+  initial_ack_sent: boolean;
+  enquiry_created_at: string;
+  updated_at: string;
+};
+
+export type PersonalCallbackItem = {
+  id: number;
+  owner_jid: string | null;
+  whatsapp_number: string;
+  contact_name: string;
+  lead_id: string | null;
+  reason: string;
+  status: 'pending' | 'completed';
+  due_at: string;
+  created_at: string;
 };

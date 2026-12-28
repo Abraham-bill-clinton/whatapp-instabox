@@ -13,6 +13,9 @@ type BackupCounts = {
   group_broadcasts: number;
   conversation_memory: number;
   activity_logs: number;
+  enquiry_leads?: number;
+  enquiry_templates?: number;
+  personal_callback_queue?: number;
   n8n_workflows: number;
 };
 
@@ -27,6 +30,10 @@ type BackupPayload = {
     group_broadcasts: Record<string, unknown>[];
     conversation_memory: Record<string, unknown>[];
     activity_logs: Record<string, unknown>[];
+    enquiry_settings?: Record<string, unknown> | null;
+    enquiry_templates?: Record<string, unknown>[];
+    enquiry_leads?: Record<string, unknown>[];
+    personal_callback_queue?: Record<string, unknown>[];
     n8n_workflows: Record<string, unknown>[];
   };
 };
@@ -49,13 +56,29 @@ export async function createBackupSnapshot(): Promise<{
   counts: BackupCounts;
 }> {
   const dir = await ensureBackupDir();
-  const [aiRes, statusRes, groupRes, broadcastRes, memRes, logRes, n8nRes] = await Promise.all([
+  const [
+    aiRes,
+    statusRes,
+    groupRes,
+    broadcastRes,
+    memRes,
+    logRes,
+    enqSettingsRes,
+    enqTplRes,
+    enqLeadRes,
+    queueRes,
+    n8nRes,
+  ] = await Promise.all([
     query('SELECT * FROM ai_settings WHERE id = 1'),
     query('SELECT * FROM status_schedules ORDER BY id ASC'),
     query('SELECT * FROM whatsapp_groups ORDER BY id ASC'),
     query('SELECT * FROM group_broadcasts ORDER BY id ASC'),
     query('SELECT * FROM conversation_memory ORDER BY id DESC LIMIT 2000'),
     query('SELECT * FROM activity_logs ORDER BY id DESC LIMIT 2000'),
+    query('SELECT * FROM enquiry_settings WHERE id = 1'),
+    query('SELECT * FROM enquiry_templates ORDER BY id ASC'),
+    query('SELECT * FROM enquiry_leads ORDER BY id DESC LIMIT 2000'),
+    query('SELECT * FROM personal_callback_queue ORDER BY id DESC LIMIT 1000'),
     queryN8n('SELECT id, name, active, nodes, connections, settings FROM workflow_entity ORDER BY name ASC'),
   ]);
 
@@ -65,6 +88,9 @@ export async function createBackupSnapshot(): Promise<{
     group_broadcasts: broadcastRes.rows.length,
     conversation_memory: memRes.rows.length,
     activity_logs: logRes.rows.length,
+    enquiry_leads: enqLeadRes.rows.length,
+    enquiry_templates: enqTplRes.rows.length,
+    personal_callback_queue: queueRes.rows.length,
     n8n_workflows: n8nRes.rows.length,
   };
 
@@ -77,7 +103,7 @@ export async function createBackupSnapshot(): Promise<{
   const filename = `backup-${stamp}.json`;
 
   const payload: BackupPayload = {
-    version: 1,
+    version: 2,
     created_at: now.toISOString(),
     counts,
     data: {
@@ -87,6 +113,10 @@ export async function createBackupSnapshot(): Promise<{
       group_broadcasts: broadcastRes.rows,
       conversation_memory: memRes.rows,
       activity_logs: logRes.rows,
+      enquiry_settings: enqSettingsRes.rows[0] ?? null,
+      enquiry_templates: enqTplRes.rows,
+      enquiry_leads: enqLeadRes.rows,
+      personal_callback_queue: queueRes.rows,
       n8n_workflows: n8nRes.rows,
     },
   };
@@ -315,6 +345,109 @@ backupsRouter.post('/:filename/restore', async (req, res) => {
           b.last_slot_key ?? null,
         ],
       );
+    }
+
+    if (payload.data.enquiry_settings) {
+      const es = payload.data.enquiry_settings;
+      await client.query(
+        `UPDATE enquiry_settings
+         SET mode = COALESCE($1, mode),
+             owner_name = COALESCE($2, owner_name),
+             owner_whatsapp = COALESCE($3, owner_whatsapp),
+             consultation_fee = COALESCE($4, consultation_fee),
+             tidycal_url = COALESCE($5, tidycal_url),
+             google_sheets_webhook_url = COALESCE($6, google_sheets_webhook_url),
+             reminder_enabled = COALESCE($7, reminder_enabled),
+             doc_debounce_minutes = COALESCE($8, doc_debounce_minutes),
+             sla_hours = COALESCE($9, sla_hours),
+             updated_at = NOW()
+         WHERE id = 1`,
+        [
+          es.mode,
+          es.owner_name,
+          es.owner_whatsapp,
+          es.consultation_fee,
+          es.tidycal_url,
+          es.google_sheets_webhook_url,
+          es.reminder_enabled,
+          es.doc_debounce_minutes,
+          es.sla_hours,
+        ],
+      );
+    }
+
+    if (Array.isArray(payload.data.enquiry_templates) && payload.data.enquiry_templates.length > 0) {
+      await client.query('TRUNCATE TABLE enquiry_templates RESTART IDENTITY');
+      for (const tpl of payload.data.enquiry_templates) {
+        await client.query(
+          `INSERT INTO enquiry_templates
+             (template_key, title, trigger_description, message_text, is_active, is_system)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            tpl.template_key,
+            tpl.title,
+            tpl.trigger_description ?? '',
+            tpl.message_text,
+            tpl.is_active ?? true,
+            tpl.is_system ?? false,
+          ],
+        );
+      }
+    }
+
+    if (Array.isArray(payload.data.enquiry_leads)) {
+      await client.query('TRUNCATE TABLE enquiry_leads RESTART IDENTITY');
+      for (const lead of payload.data.enquiry_leads) {
+        await client.query(
+          `INSERT INTO enquiry_leads
+             (lead_id, owner_jid, whatsapp_number, contact_name, state, selected_service, sub_service, current_question_id, answers_json, lead_status, priority, pricing_requested, meeting_status, document_received, document_review_due_at, direct_response_requested, direct_response_due_at, last_message_at, reminder_sent, initial_ack_sent, enquiry_created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17, COALESCE($18, NOW()), $19, $20, COALESCE($21, NOW()))`,
+          [
+            lead.lead_id,
+            lead.owner_jid ?? null,
+            lead.whatsapp_number,
+            lead.contact_name ?? '',
+            lead.state ?? 'awaiting_intent',
+            lead.selected_service ?? null,
+            lead.sub_service ?? null,
+            lead.current_question_id ?? null,
+            JSON.stringify(lead.answers_json ?? {}),
+            lead.lead_status ?? 'New',
+            lead.priority ?? 'Normal',
+            lead.pricing_requested ?? false,
+            lead.meeting_status ?? 'Not requested',
+            lead.document_received ?? false,
+            lead.document_review_due_at ?? null,
+            lead.direct_response_requested ?? false,
+            lead.direct_response_due_at ?? null,
+            lead.last_message_at ?? null,
+            lead.reminder_sent ?? false,
+            lead.initial_ack_sent ?? false,
+            lead.enquiry_created_at ?? null,
+          ],
+        );
+      }
+    }
+
+    if (Array.isArray(payload.data.personal_callback_queue)) {
+      await client.query('TRUNCATE TABLE personal_callback_queue RESTART IDENTITY');
+      for (const q of payload.data.personal_callback_queue) {
+        await client.query(
+          `INSERT INTO personal_callback_queue
+             (owner_jid, whatsapp_number, contact_name, lead_id, reason, status, due_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, NOW()))`,
+          [
+            q.owner_jid ?? null,
+            q.whatsapp_number,
+            q.contact_name ?? '',
+            q.lead_id ?? null,
+            q.reason ?? 'Direct conversation requested',
+            q.status ?? 'pending',
+            q.due_at,
+            q.created_at ?? null,
+          ],
+        );
+      }
     }
 
     await client.query('COMMIT');

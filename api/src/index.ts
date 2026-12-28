@@ -11,6 +11,12 @@ import { groupsRouter } from './routes/groups.js';
 import { logsRouter } from './routes/logs.js';
 import { chatsRouter } from './routes/chats.js';
 import { backupsRouter, scheduleDailyBackups } from './routes/backups.js';
+import {
+  enquiriesRouter,
+  internalEnquiryRouter,
+  tidycalWebhookRouter,
+} from './routes/enquiries.js';
+import { ensureEnquirySchema } from './enquiry/schema.js';
 
 const app = express();
 
@@ -29,6 +35,9 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+app.use('/api/internal/enquiry', internalEnquiryRouter);
+app.use('/api/webhooks/tidycal', tidycalWebhookRouter);
+
 app.use('/api', requireAuth);
 app.use('/api/auth', authRouter);
 app.use('/api/whatsapp', whatsappRouter);
@@ -38,6 +47,7 @@ app.use('/api/groups', groupsRouter);
 app.use('/api/logs', logsRouter);
 app.use('/api/chats', chatsRouter);
 app.use('/api/backups', backupsRouter);
+app.use('/api/enquiries', enquiriesRouter);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled API error:', err);
@@ -47,6 +57,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 seedAdminUser()
+  .then(() => ensureEnquirySchema())
   .then(() => {
     scheduleDailyBackups();
     app.listen(config.port, () => {

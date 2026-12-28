@@ -34,7 +34,7 @@ services:
       - automation_net
 
   evolution-api:
-    image: evoapicloud/evolution-api:latest
+    image: evoapicloud/evolution-api:v2.3.8
     container_name: wa_evolution
     restart: unless-stopped
     ports:

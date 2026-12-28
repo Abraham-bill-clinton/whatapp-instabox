@@ -38,7 +38,7 @@ export async function queryN8n<T extends pg.QueryResultRow = pg.QueryResultRow>(
 
 export async function logActivity(params: {
   ownerJid?: string | null;
-  eventType: 'ai_reply' | 'status_post' | 'group_share' | 'system' | 'error';
+  eventType: 'ai_reply' | 'status_post' | 'group_share' | 'enquiry' | 'system' | 'error';
   recipient?: string | null;
   payloadSummary: string;
   status?: 'success' | 'failed' | 'skipped';

@@ -1,5 +1,5 @@
 {
-  "name": "01 - WhatsApp AI Auto-Reply",
+  "name": "01 - WhatsApp AI & Enquiry Auto-Reply",
   "nodes": [
     {
       "parameters": {
@@ -12,32 +12,154 @@
       "name": "WhatsApp Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300],
+      "position": [200, 320],
       "webhookId": "whatsapp-incoming"
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst event = body.event;\nif (event !== 'messages.upsert') {\n  return [];\n}\n\nconst data = body.data ?? {};\nconst key = data.key ?? {};\nif (key.fromMe === true) return [];\n\nconst remoteJid = key.remoteJid ?? '';\nif (!remoteJid || remoteJid === 'status@broadcast') return [];\n\nconst msg = data.message ?? {};\nconst text =\n  msg.conversation ??\n  msg.extendedTextMessage?.text ??\n  msg.imageMessage?.caption ??\n  msg.videoMessage?.caption ??\n  '';\n\nif (!text.trim()) return [];\n\nreturn [{\n  json: {\n    ownerJid: body.sender ?? '',\n    senderJid: remoteJid,\n    pushName: data.pushName ?? 'Customer',\n    isGroup: remoteJid.endsWith('@g.us'),\n    text: text.trim()\n  }\n}];"
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst event = body.event;\nif (event !== 'messages.upsert') {\n  return [];\n}\n\nconst data = body.data ?? {};\nconst key = data.key ?? {};\nif (key.fromMe === true) return [];\n\nlet remoteJid = key.remoteJid ?? '';\nif (remoteJid.endsWith('@lid') && key.remoteJidAlt) {\n  remoteJid = key.remoteJidAlt;\n}\nif (!remoteJid || remoteJid === 'status@broadcast') return [];\n\nconst msg = data.message ?? {};\nconst text =\n  msg.conversation ??\n  msg.extendedTextMessage?.text ??\n  msg.imageMessage?.caption ??\n  msg.videoMessage?.caption ??\n  msg.documentMessage?.caption ??\n  '';\n\nlet attachment = null;\nif (msg.documentMessage) {\n  attachment = {\n    mediaType: 'document',\n    fileName: msg.documentMessage.fileName ?? 'document',\n    mimeType: msg.documentMessage.mimetype ?? 'application/octet-stream'\n  };\n} else if (msg.imageMessage) {\n  attachment = {\n    mediaType: 'image',\n    fileName: 'image',\n    mimeType: msg.imageMessage.mimetype ?? 'image/jpeg'\n  };\n} else if (msg.videoMessage) {\n  attachment = {\n    mediaType: 'video',\n    fileName: 'video',\n    mimeType: msg.videoMessage.mimetype ?? 'video/mp4'\n  };\n}\n\nif (!text.trim() && !attachment) return [];\n\nreturn [{\n  json: {\n    ownerJid: body.sender ?? '',\n    senderJid: remoteJid,\n    pushName: data.pushName ?? 'Customer',\n    isGroup: remoteJid.endsWith('@g.us'),\n    text: text.trim(),\n    attachment\n  }\n}];"
       },
       "id": "extract-message",
       "name": "Extract & Filter Message",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 300]
+      "position": [420, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-direct",
+              "leftValue": "={{ !$json.isGroup }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "is-direct-chat",
+      "name": "Is Direct 1:1 Chat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [640, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.API_URL || 'http://api:4000') + '/api/internal/enquiry/inbound' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-token",
+              "value": "={{ $env.API_ADMIN_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ownerJid: $json.ownerJid, senderJid: $json.senderJid, pushName: $json.pushName, text: $json.text, attachment: $json.attachment }) }}",
+        "options": {}
+      },
+      "id": "call-enquiry-engine",
+      "name": "Call Enquiry Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-fallback",
+              "leftValue": "={{ $json.action === 'ai_fallback' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "should-ai-fallback",
+      "name": "AI Fallback?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1080, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst incoming = $('Extract & Filter Message').first().json;\nconst out = [];\n\nif (res.action === 'reply' && res.replyText) {\n  out.push({ json: { number: incoming.senderJid, text: res.replyText } });\n}\nif (res.ownerWhatsapp && res.ownerAlertText) {\n  const digits = String(res.ownerWhatsapp).replace(/[^\\d]/g, '');\n  if (digits) {\n    out.push({ json: { number: digits, text: res.ownerAlertText } });\n  }\n}\nreturn out;"
+      },
+      "id": "build-enquiry-messages",
+      "name": "Build Enquiry Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.number, text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "send-enquiry-reply",
+      "name": "Send Enquiry Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 80]
     },
     {
       "parameters": {
         "operation": "executeQuery",
         "query": "SELECT\n  s.enabled,\n  s.master_paused,\n  s.system_prompt,\n  s.knowledge_base,\n  s.ai_provider,\n  s.ai_api_key,\n  s.model_name,\n  s.reply_in_groups,\n  s.cooldown_seconds,\n  s.business_hours_only,\n  s.off_hours_message,\n  (c.last_replied_at IS NULL OR c.last_replied_at < NOW() - (s.cooldown_seconds || ' seconds')::interval) AS cooldown_ok,\n  COALESCE(\n    (\n      SELECT json_agg(json_build_object('role', m.role, 'message', m.message) ORDER BY m.created_at ASC)\n      FROM (\n        SELECT role, message, created_at\n        FROM conversation_memory\n        WHERE sender_jid = $1\n        ORDER BY created_at DESC\n        LIMIT 6\n      ) m\n    ),\n    '[]'::json\n  ) AS history\nFROM ai_settings s\nLEFT JOIN sender_cooldowns c ON c.sender_jid = $1\nWHERE s.id = 1;",
         "options": {
-          "queryReplacement": "={{ [$json.senderJid] }}"
+          "queryReplacement": "={{ [$('Extract & Filter Message').item.json.senderJid] }}"
         }
       },
       "id": "load-ai-settings",
       "name": "Load AI Settings & Memory",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
-      "position": [660, 300],
+      "position": [1320, 340],
       "credentials": {
         "postgres": {
           "id": "app-postgres",
@@ -80,17 +202,17 @@
       "name": "Should Reply?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [880, 300]
+      "position": [1540, 340]
     },
     {
       "parameters": {
-        "jsCode": "const settings = $input.first().json;\nconst incoming = $('Extract & Filter Message').first().json;\nconst history = Array.isArray(settings.history) ? settings.history : [];\n\nconst apiKey = (settings.ai_api_key || $env.OPENAI_API_KEY || '').trim();\nif (!apiKey) {\n  throw new Error('No AI API key configured in Dashboard -> AI Auto-Reply');\n}\n\nlet provider = settings.ai_provider || 'openai';\nif (apiKey.startsWith('sk-ant-')) provider = 'anthropic';\nelse if (apiKey.startsWith('AIza')) provider = 'gemini';\nelse if (apiKey.startsWith('sk-')) provider = 'openai';\n\nconst systemText = `${settings.system_prompt}\\n\\nCompany Knowledge Base:\\n${settings.knowledge_base}`;\nconst model = settings.model_name || (provider === 'anthropic' ? 'claude-3-5-haiku-latest' : provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');\n\nlet requestUrl = 'https://api.openai.com/v1/chat/completions';\nlet authHeaderName = 'Authorization';\nlet authHeaderValue = `Bearer ${apiKey}`;\nlet extraHeaderName = 'x-unused';\nlet extraHeaderValue = '1';\nlet requestBody = {};\n\nif (provider === 'anthropic') {\n  requestUrl = 'https://api.anthropic.com/v1/messages';\n  authHeaderName = 'x-api-key';\n  authHeaderValue = apiKey;\n  extraHeaderName = 'anthropic-version';\n  extraHeaderValue = '2023-06-01';\n  requestBody = {\n    model,\n    max_tokens: 400,\n    system: systemText,\n    messages: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.message })),\n      { role: 'user', content: incoming.text }\n    ]\n  };\n} else if (provider === 'gemini') {\n  requestUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;\n  authHeaderName = 'x-goog-api-client';\n  authHeaderValue = 'n8n-wa-automation';\n  requestBody = {\n    systemInstruction: { parts: [{ text: systemText }] },\n    contents: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.message }] })),\n      { role: 'user', parts: [{ text: incoming.text }] }\n    ],\n    generationConfig: { temperature: 0.4, maxOutputTokens: 400 }\n  };\n} else {\n  requestBody = {\n    model,\n    temperature: 0.4,\n    max_tokens: 400,\n    messages: [\n      { role: 'system', content: systemText },\n      ...history.map(h => ({ role: h.role, content: h.message })),\n      { role: 'user', content: incoming.text }\n    ]\n  };\n}\n\nreturn [{\n  json: {\n    senderJid: incoming.senderJid,\n    userText: incoming.text,\n    provider,\n    model,\n    requestUrl,\n    authHeaderName,\n    authHeaderValue,\n    extraHeaderName,\n    extraHeaderValue,\n    requestBody\n  }\n}];"
+        "jsCode": "const settings = $input.first().json;\nconst incoming = $('Extract & Filter Message').first().json;\nconst history = Array.isArray(settings.history) ? settings.history : [];\n\nconst apiKey = (settings.ai_api_key || $env.OPENAI_API_KEY || '').trim();\nif (!apiKey) {\n  throw new Error('No AI API key configured in Dashboard -> AI Auto-Reply');\n}\n\nlet provider = settings.ai_provider || 'openai';\nif (apiKey.startsWith('sk-ant-')) provider = 'anthropic';\nelse if (apiKey.startsWith('AIza') || apiKey.startsWith('AQ.')) provider = 'gemini';\nelse if (apiKey.startsWith('sk-')) provider = 'openai';\n\nconst systemText = `${settings.system_prompt}\\n\\nCompany Knowledge Base:\\n${settings.knowledge_base}`;\nconst userMessage = incoming.text || (incoming.attachment ? `[User sent a ${incoming.attachment.mediaType} attachment: ${incoming.attachment.fileName || 'file'}]` : '');\nconst model = settings.model_name || (provider === 'anthropic' ? 'claude-3-5-haiku-latest' : provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');\n\nlet requestUrl = 'https://api.openai.com/v1/chat/completions';\nlet authHeaderName = 'Authorization';\nlet authHeaderValue = `Bearer ${apiKey}`;\nlet extraHeaderName = 'x-unused';\nlet extraHeaderValue = '1';\nlet requestBody = {};\n\nif (provider === 'anthropic') {\n  requestUrl = 'https://api.anthropic.com/v1/messages';\n  authHeaderName = 'x-api-key';\n  authHeaderValue = apiKey;\n  extraHeaderName = 'anthropic-version';\n  extraHeaderValue = '2023-06-01';\n  requestBody = {\n    model,\n    max_tokens: 400,\n    system: systemText,\n    messages: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.message })),\n      { role: 'user', content: userMessage }\n    ]\n  };\n} else if (provider === 'gemini') {\n  requestUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;\n  authHeaderName = 'x-goog-api-client';\n  authHeaderValue = 'n8n-wa-automation';\n  requestBody = {\n    systemInstruction: { parts: [{ text: systemText }] },\n    contents: [\n      ...history.map(h => ({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.message }] })),\n      { role: 'user', parts: [{ text: userMessage }] }\n    ],\n    generationConfig: { temperature: 0.4, maxOutputTokens: 400 }\n  };\n} else {\n  requestBody = {\n    model,\n    temperature: 0.4,\n    max_tokens: 400,\n    messages: [\n      { role: 'system', content: systemText },\n      ...history.map(h => ({ role: h.role, content: h.message })),\n      { role: 'user', content: userMessage }\n    ]\n  };\n}\n\nreturn [{\n  json: {\n    senderJid: incoming.senderJid,\n    userText: userMessage,\n    provider,\n    model,\n    requestUrl,\n    authHeaderName,\n    authHeaderValue,\n    extraHeaderName,\n    extraHeaderValue,\n    requestBody\n  }\n}];"
       },
       "id": "build-prompt",
       "name": "Build LLM Payload",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1100, 240]
+      "position": [1760, 340]
     },
     {
       "parameters": {
@@ -122,7 +244,7 @@
       "name": "Call LLM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1320, 240]
+      "position": [1980, 340]
     },
     {
       "parameters": {
@@ -132,7 +254,7 @@
       "name": "Parse LLM Response",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1520, 240]
+      "position": [2200, 340]
     },
     {
       "parameters": {
@@ -160,7 +282,7 @@
       "name": "Send WhatsApp Reply",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1740, 240]
+      "position": [2420, 340]
     },
     {
       "parameters": {
@@ -174,7 +296,7 @@
       "name": "Save Memory & Log",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
-      "position": [1960, 240],
+      "position": [2640, 340],
       "credentials": {
         "postgres": {
           "id": "app-postgres",
@@ -188,7 +310,25 @@
       "main": [[{ "node": "Extract & Filter Message", "type": "main", "index": 0 }]]
     },
     "Extract & Filter Message": {
-      "main": [[{ "node": "Load AI Settings & Memory", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Is Direct 1:1 Chat?", "type": "main", "index": 0 }]]
+    },
+    "Is Direct 1:1 Chat?": {
+      "main": [
+        [{ "node": "Call Enquiry Engine", "type": "main", "index": 0 }],
+        [{ "node": "Load AI Settings & Memory", "type": "main", "index": 0 }]
+      ]
+    },
+    "Call Enquiry Engine": {
+      "main": [[{ "node": "AI Fallback?", "type": "main", "index": 0 }]]
+    },
+    "AI Fallback?": {
+      "main": [
+        [{ "node": "Load AI Settings & Memory", "type": "main", "index": 0 }],
+        [{ "node": "Build Enquiry Messages", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Enquiry Messages": {
+      "main": [[{ "node": "Send Enquiry Message", "type": "main", "index": 0 }]]
     },
     "Load AI Settings & Memory": {
       "main": [[{ "node": "Should Reply?", "type": "main", "index": 0 }]]
