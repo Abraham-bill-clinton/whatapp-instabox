@@ -1,10 +1,14 @@
-name: Deploy WhatsApp Automation to AWS EC2
+name: Deploy WhatsApp Automation to InstaBox
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: instabox-whatsapp-deploy
+  cancel-in-progress: true
 
 jobs:
   build-and-check:
@@ -34,75 +38,81 @@ jobs:
           npm run lint
           npm run build
 
-  deploy-ec2:
-    name: Deploy to AWS EC2
+  deploy-instabox:
+    name: Deploy to InstaBox work-machine
     needs: build-and-check
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE: work-machine
+      APP_DIR: apps/whatsapp-automation
+      DASHBOARD_PORT: "3000"
+      N8N_PORT: "5678"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Sync files & deploy on EC2 via SSH
-        env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      - name: Validate InstaBox API key secret
         run: |
-          set -euo pipefail
-          if [ -z "${EC2_HOST:-}" ] || [ -z "${EC2_USER:-}" ] || [ -z "${EC2_SSH_KEY:-}" ]; then
-            echo "ERROR: Missing GitHub Actions secrets. Set EC2_HOST, EC2_USER, and EC2_SSH_KEY in Repository Settings -> Secrets and variables -> Actions."
+          if [ -z "${INSTABOX_API_KEY:-}" ]; then
+            echo "::error::Missing INSTABOX_API_KEY repository secret. Run: npx instabox@latest keys create --name whatapp-ci"
             exit 1
           fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
 
-          SSH_OPTS="-4 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o BatchMode=yes -i ~/.ssh/deploy_key"
-          APP_DIR="/home/ec2-user/whatsapp-automation"
+      - name: Pull latest code & deploy via Docker Compose on InstaBox
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          BRANCH: main
+        run: |
+          npx --yes instabox@latest exec "$INSTABOX_MACHINE" -- env \
+            REPO_URL="$REPO_URL" \
+            BRANCH="$BRANCH" \
+            APP_DIR="$APP_DIR" \
+            DASHBOARD_PORT="$DASHBOARD_PORT" \
+            N8N_PORT="$N8N_PORT" \
+            bash -lc '
+              set -euo pipefail
+              TARGET="$HOME/$APP_DIR"
+              mkdir -p "$(dirname "$TARGET")"
 
-          ssh $SSH_OPTS "$EC2_USER@$EC2_HOST" "mkdir -p $APP_DIR/backups"
-
-          rsync -az --delete \
-            --exclude '.git' \
-            --exclude '.env' \
-            --exclude 'backups' \
-            --exclude 'api/node_modules' \
-            --exclude 'api/dist' \
-            --exclude 'dashboard/node_modules' \
-            --exclude 'dashboard/dist' \
-            -e "ssh $SSH_OPTS" \
-            ./ "$EC2_USER@$EC2_HOST:$APP_DIR/"
-
-          ssh $SSH_OPTS "$EC2_USER@$EC2_HOST" bash -s <<'REMOTE_EOF'
-            set -euo pipefail
-            cd /home/ec2-user/whatsapp-automation
-
-            if [ ! -f .env ]; then
-              echo "ERROR: /home/ec2-user/whatsapp-automation/.env is missing. Run scripts/ec2-setup.sh on EC2 first."
-              exit 1
-            fi
-
-            # Build sequentially and prune builder cache between images to fit 10 GB root disk
-            docker compose -f docker-compose.prod.yml build api
-            docker builder prune -af || true
-            docker compose -f docker-compose.prod.yml build dashboard
-            docker builder prune -af || true
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
-
-            echo "Waiting for Dashboard and API health check..."
-            for i in $(seq 1 25); do
-              if curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1 && docker exec wa_api node -e "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
-                echo "Deployment healthy!"
-                docker compose -f docker-compose.prod.yml ps
-                exit 0
+              if [ ! -d "$TARGET/.git" ]; then
+                echo "==> Cloning $REPO_URL into $TARGET"
+                git clone --branch "$BRANCH" "$REPO_URL" "$TARGET"
+              else
+                echo "==> Updating $TARGET to latest $BRANCH"
+                cd "$TARGET"
+                git remote set-url origin "$REPO_URL"
+                git fetch origin "$BRANCH"
+                git reset --hard "origin/$BRANCH"
               fi
-              sleep 3
-            done
 
-            echo "ERROR: Health check failed"
-            docker compose -f docker-compose.prod.yml logs --tail 50 api dashboard
-            exit 1
-          REMOTE_EOF
+              cd "$TARGET"
+              chmod +x deploy/deploy.sh
+              ./deploy/deploy.sh
+            '
+
+      - name: Ensure ports 3000 and 5678 are published
+        run: |
+          PORT_LIST="$(npx --yes instabox@latest port list "$INSTABOX_MACHINE" || true)"
+          if echo "$PORT_LIST" | grep -qE "(^|[[:space:]])${DASHBOARD_PORT}([[:space:]]|$)"; then
+            echo "==> Port ${DASHBOARD_PORT} is already published"
+          else
+            npx --yes instabox@latest port publish "$INSTABOX_MACHINE" "$DASHBOARD_PORT" --name "WhatsApp Dashboard"
+          fi
+
+          if echo "$PORT_LIST" | grep -qE "(^|[[:space:]])${N8N_PORT}([[:space:]]|$)"; then
+            echo "==> Port ${N8N_PORT} is already published"
+          else
+            npx --yes instabox@latest port publish "$INSTABOX_MACHINE" "$N8N_PORT" --name "n8n"
+          fi
+
+      - name: Smoke test published URLs
+        run: |
+          JSON="$(npx --yes instabox@latest port list "$INSTABOX_MACHINE" --json)"
+          DASH_URL="$(echo "$JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const list = Array.isArray(d)?d:(d.ports||[]); console.log(list.find(x=>Number(x.port)===3000)?.url||'');")"
+          N8N_URL="$(echo "$JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); const list = Array.isArray(d)?d:(d.ports||[]); console.log(list.find(x=>Number(x.port)===5678)?.url||'');")"
+          echo "Dashboard URL: $DASH_URL"
+          echo "n8n URL:       $N8N_URL/n8n/"
+          test -n "$DASH_URL"
+          test -n "$N8N_URL"
+          curl -sfI "$DASH_URL" | head -n 1
+          curl -sfI "$N8N_URL/n8n/healthz" | head -n 1

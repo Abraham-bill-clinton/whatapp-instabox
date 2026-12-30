@@ -1,0 +1,11 @@
+name = "message-instabox-proxy"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+DASHBOARD_UPSTREAM = "https://3000-agrmdp776jekg4udnfs6nu3kxu.instabox.tech"
+N8N_UPSTREAM = "https://5678-agrmdp776jekg4udnfs6nu3kxu.instabox.tech"
+
+routes = [
+  { pattern = "message-instabox.xylozentech.com/*", zone_name = "xylozentech.com" }
+]

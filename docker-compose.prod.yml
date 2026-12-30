@@ -114,18 +114,22 @@ services:
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "10000"
       N8N_CONCURRENCY_PRODUCTION_LIMIT: "10"
       NODE_OPTIONS: "--max-old-space-size=512"
-      N8N_HOST: ${APP_DOMAIN:-messaging.xylozentech.com}
+      N8N_HOST: ${APP_DOMAIN:-message-instabox.xylozentech.com}
       N8N_PROTOCOL: https
       N8N_PATH: /n8n/
-      WEBHOOK_URL: https://${APP_DOMAIN:-messaging.xylozentech.com}/n8n/
+      WEBHOOK_URL: https://${APP_DOMAIN:-message-instabox.xylozentech.com}/n8n/
       N8N_PROXY_HOPS: "1"
       EVOLUTION_API_URL: http://evolution-api:8080
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-company_wa}
       API_URL: http://api:4000
       API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-change_me_api_token}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
     ports:
-      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+      - "0.0.0.0:${N8N_PORT:-5678}:5678"
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n/workflows:/home/node/.n8n/workflows:ro
@@ -183,7 +187,7 @@ services:
     container_name: wa_dashboard
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-3000}:80"
+      - "0.0.0.0:${DASHBOARD_PORT:-3000}:80"
     depends_on:
       - api
     logging:
