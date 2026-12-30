@@ -75,8 +75,13 @@ jobs:
               mkdir -p "$(dirname "$TARGET")"
 
               if [ ! -d "$TARGET/.git" ]; then
-                echo "==> Cloning $REPO_URL into $TARGET"
-                git clone --branch "$BRANCH" "$REPO_URL" "$TARGET"
+                echo "==> Initializing $REPO_URL in $TARGET (preserving existing .env)"
+                mkdir -p "$TARGET"
+                cd "$TARGET"
+                git init -b "$BRANCH"
+                git remote add origin "$REPO_URL"
+                git fetch origin "$BRANCH"
+                git reset --hard "origin/$BRANCH"
               else
                 echo "==> Updating $TARGET to latest $BRANCH"
                 cd "$TARGET"
